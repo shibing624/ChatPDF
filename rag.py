@@ -295,11 +295,34 @@ class Rag:
 
         yield from streamer
 
-    def add_corpus(self, files: Union[str, List[str]]):
-        """Load document files."""
+    def add_corpus(self, files: Union[str, List[str]], verify: bool = False):
+        """Load document files.
+
+        Args:
+            files: document file paths to add to the corpus.
+            verify: optional document trust check via Stipple (free tier).
+                When True, each document is inspected for authenticity and
+                AI-written prose; the verdict is stored in
+                self.source_verification keyed by file path.
+        """
         if isinstance(files, str):
             files = [files]
+        if verify:
+            try:
+                from doc_verification import verify_document
+            except ImportError:
+                logger.warning("doc_verification module not found; skipping verification")
+                verify = False
+        self.source_verification = getattr(self, "source_verification", {})
         for doc_file in files:
+            if verify:
+                verdict = verify_document(doc_file)
+                if verdict:
+                    self.source_verification[doc_file] = verdict
+                    band = verdict.get("authenticity", {}).get("risk_band", "?")
+                    logger.info(f"document verification: {doc_file} risk_band={band}")
+                else:
+                    logger.warning(f"document verification unavailable for {doc_file}")
             if doc_file.endswith('.pdf'):
                 corpus = self.extract_text_from_pdf(doc_file)
             elif doc_file.endswith('.docx'):
